@@ -1,30 +1,30 @@
 ---
 name: build-szpi
-description: 在 Windows 准备本地或在线构建依赖并生成立创实战派 ESP32-S3程序，用于从零构建或排查该目标的编译问题；调用 unified-app 当前架构的共用构建引擎。
+description: 在 Windows 下载或复用工具链，准备立创实战派 ESP32-S3构建环境并生成镜像；也用于只准备依赖或排查该目标的编译失败。
 ---
 
-# 立创实战派 ESP32-S3构建
+# 立创实战派 ESP32-S3 构建
 
-## 目标与项目定位
+## 定位目标
 
-目标固定为 `szpi`，后端为ESP-IDF 6.1，16 MB Flash / Octal PSRAM。从用户指定路径/当前目录定位最新 unified-app，确认根 CMakeLists.txt、skills/_shared/scripts/build.ps1 和 src/platforms/goldieos/targets；不要把 skill 安装目录当成源码目录。此入口依赖项目随源码提交的 skills/_shared 共用资源，不依赖安装其他 skill。
+目标固定为 `szpi`，使用 ESP-IDF 6.1，板级参数为 16 MB Flash / Octal PSRAM。从用户指定路径或当前目录定位 unified-app，确认根 `CMakeLists.txt`、`skills/_shared/scripts/build.ps1` 与 `src/platforms/esp_idf`。不要把 skill 安装目录当成源码目录。共用资源随工程提供，不要求安装另一个 skill。
 
-读取项目 README.md、`skills/_shared/references/esp-idf.md` 及 `skills/_shared/references/dependencies.md`，只加载本目标相关参考。Hoperun 必须使用最新 src/platforms/goldieos/targets 入口，不套用旧 GoldieOS demo presets。
+读取项目 README、[ESP-IDF 参考](../_shared/references/esp-idf.md) 和[依赖参考](../_shared/references/dependencies.md)，只加载本目标内容。
 
 ## 执行
+
+开发者可直接提出：“使用 build-szpi，下载缺失工具链并构建立创实战派镜像。” 若只准备环境，加 `PrepareOnly`。
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File "<RepoRoot>/skills/_shared/scripts/build.ps1" -Target szpi -RepoRoot "<RepoRoot>"
 ```
 
-Windows x64、PowerShell 5.1+。脚本从进程 PATH/用户明确路径解析工具，缺失时按 skills/_shared/manifests/dependencies.json 下载并校验便携工具。归档可放该 manifests 目录，解压缓存默认 manifests/cache；二进制和 local.json 忽略不上库。版本固定，不自动升级。可传 DependencyManifest、CacheRoot、BuildRoot、Offline、PrepareOnly；不覆盖真实鉴权。
+Windows x64、PowerShell 5.1+。优先复用明确路径或现有工具，缺失时按清单准备固定版本 CMake、Ninja、ESP-IDF 及其工具。缺 Python/Git 时可通过 winget 准备；已有 EIM 使用 `IdfToolsRoot` 和对应虚拟环境 `PythonPath`。不自动升级版本，不修改系统全局 PATH。
 
-ESP 可传 IdfRoot、PythonPath、GitPath；已有 EIM 再传 IdfToolsRoot 及其虚拟环境 PythonPath。缺 IDF 时脚本克隆固定 v6.1 并安装匹配工具；缺 Git/Python 时使用 winget 用户安装，无 winget 的环境需先提供工具。Offline 要求工具、子模块和组件缓存齐全。
+共用参数：`BuildRoot`、`CacheRoot`、`DependencyManifest`、`PrepareOnly`、`Offline`、`DownloadAttempts`、`DownloadTimeoutSeconds`。归档下载默认最多 3 次、每次超时 120 秒；详细校验、Git 超时及缓存规则见依赖参考。`PrepareOnly` 仅准备工具链，不预取 ESP managed_components；`Offline` 禁止准备阶段下载和 IDF 安装，后续 ESP reconfigure 的组件管理器仍可能联网。
 
-## 验证与交付
+## 交付
 
-默认输出 `build/skills/szpi/unified_ai_szpi_merged.bin`。每个目标独立 BuildRoot，共享依赖缓存。脚本清除旧交付文件后配置/编译，退出码零、文件非空并计算 SHA-256 后生成 build-result.json。配置或编译失败只报告失败和私有日志位置，不用旧产物/空接口凑成功。
+默认产物 `build/skills/szpi/unified_ai_szpi_merged.bin`，烧写地址 `0x0`，不可跨板使用。每个目标独立构建目录、共用依赖缓存。准备成功写入 `dependency-result.json` 和 `dependencies.log`；构建成功才生成 `build-result.json`，关联准备回执并记录非空产物、大小和 SHA-256。仅准备时状态为 `prepared`、范围为 `toolchain`。
 
-提供产物绝对路径、大小、摘要及日志路径。区分本机已有工具构建、下载验证、干净 Windows 全链路、程序启动和功能验收。没有凭据仍可编译，真实对话需要用户私有配置；不贴完整日志或密钥。默认不烧写、不启动程序；用户明确要求后再执行相关动作。禁止为构建成功删除功能或关闭 TLS 校验。
-
-ESP 合并镜像由目标实际 flash_args 生成，起始地址 0x0；不可跨板混刷。
+报告产物或准备回执的绝对路径与验证范围，区分下载验证、已有环境构建、干净 Windows 安装和功能验收；功能状态仍为 `not_run`。默认不烧写、不启动。`config/local.defaults` 仅首次生成配置时生效，不覆盖现有凭据；无凭据仍可编译，真实对话需私有配置。不要公开完整日志或密钥，不为构建成功删功能或关闭 TLS 校验。

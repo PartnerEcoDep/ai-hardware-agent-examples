@@ -1,6 +1,6 @@
 # GoldieOS 固定运行依赖
 
-更新日期：2026-10-29。本工程不再读取同级示例仓库。
+更新日期：2026-12-16。应用构建使用本工程固定运行依赖；工具准备可复用兼容示例仓中的编译工具。
 
 ## 来源与范围
 
@@ -24,6 +24,6 @@
 
 WS63 工具包 `goldieos-ws63-tools.tar.gz` 包含 `compiler/`、`ws63_link_v4.exe` 和 `ws63_sign_tool.exe`，SHA-256 为 `5c841c0bac8b8ac89b589c5b4583fdd251cb17613877e800430a747493104dac`。本地迁移已准备该包，放在 `skills/_shared/manifests`，按既有规则忽略不上库。
 
-运行归档、逐文件清单、校验 CMake 和本说明上库；编译器、链接/签名工具包、解压缓存、私有配置与生成产物不上库。使用者可提供本地工具包、解压工具根，或在覆盖清单配置固定 HTTPS URL 和 SHA-256。当前没有已确认的公开工具包下载地址，不能宣称从干净 Windows 全联网一键验证完成。
+运行归档、逐文件清单、校验 CMake 和本说明上库；编译器、链接/签名工具包、解压缓存、私有配置与生成产物不上库。使用者可提供本地工具包、解压工具根，或配置固定 HTTPS URL 和 SHA-256。构建 Skill 也可复用当前 `examples/goldieos` 的兼容工具；缺失时从 [PartnerEcoDep 示例仓](https://github.com/PartnerEcoDep/ai-hardware-agent-examples/tree/ac580b747ec616614a866a6d1dcd6eb1a70522e4/examples/goldieos/tools/build/tools) 的固定 commit 按需获取完整编译器、链接器和签名器，核对 revision 及三个关键文件 SHA-256。该方式不要求上库或构建旧示例源码。
 
-直接构建时设置 `GOLDIEOS_TOOLS_ROOT` 为工具包根；可额外用 `WS63_TOOLCHAIN_ROOT` 选择兼容编译器。使用 skill 时传 `-GoldieosToolsRoot` 或让它校验并解压清单中的工具包。模拟器只需要常规 MinGW/CMake/Ninja 和工程内运行归档，不需要 WS63 工具包。
+直接构建时设置 `GOLDIEOS_TOOLS_ROOT` 为工具包根；可额外用 `WS63_TOOLCHAIN_ROOT` 选择兼容编译器。使用 skill 时可指定 `GoldieosToolsRoot`、`Ws63ExamplesRoot` 或 HTTPS 归档来源，也可使用默认准备流程；完整来源顺序和参数见 [Hoperun 构建参考](../../skills/_shared/references/hoperun.md)。模拟器只需要常规 MinGW/CMake/Ninja 和工程内运行归档，不需要 WS63 工具包。公开下载、校验和缓存已单独验证，尚未宣称干净 Windows 安装及全量构建通过。

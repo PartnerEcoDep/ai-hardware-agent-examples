@@ -1,30 +1,32 @@
 ---
 name: build-hoperun-ws63
-description: 在 Windows 准备本地或在线构建依赖并生成Hoperun WS63 单板程序，用于从零构建或排查该目标的编译问题；调用 unified-app 当前架构的共用构建引擎。
+description: 在 Windows 下载或复用润和 WS63 工具链，准备构建环境并生成固件包；也用于只准备依赖或排查 GoldieOS WS63 编译失败。
 ---
 
 # Hoperun WS63 单板构建
 
-## 目标与项目定位
+## 定位目标
 
-目标固定为 `hoperun-app`，后端为GoldieOS WS63 后端、RISC-V 工具链及厂商签名打包。从用户指定路径/当前目录定位最新 unified-app，确认根 CMakeLists.txt、skills/_shared/scripts/build.ps1 和 src/platforms/goldieos/targets；不要把 skill 安装目录当成源码目录。此入口依赖项目随源码提交的 skills/_shared 共用资源，不依赖安装其他 skill。
+目标固定为 `hoperun-app`，使用 GoldieOS WS63 后端、RISC-V 工具链和厂商签名工具。从用户指定路径或当前目录定位 unified-app，确认根 `CMakeLists.txt`、`skills/_shared/scripts/build.ps1` 与 `src/platforms/goldieos/targets/ws63`。不要把 skill 安装目录当成源码目录。共用资源随工程提供，不要求安装另一个 skill。
 
-读取项目 README.md、`skills/_shared/references/hoperun.md` 及 `skills/_shared/references/dependencies.md`，只加载本目标相关参考。Hoperun 必须使用最新 src/platforms/goldieos/targets 入口，不套用旧 GoldieOS demo presets。
+读取项目 README、[Hoperun 参考](../_shared/references/hoperun.md) 和[依赖参考](../_shared/references/dependencies.md)，只加载本目标内容。始终构建当前平台入口，不使用旧 GoldieOS demo presets。
 
 ## 执行
 
+开发者可直接提出：“下载并准备润和工具链，暂不编译。” 对应 `PrepareOnly`；去掉该参数即继续编译。
+
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File "<RepoRoot>/skills/_shared/scripts/build.ps1" -Target hoperun-app -RepoRoot "<RepoRoot>"
+powershell -NoProfile -ExecutionPolicy Bypass -File "<RepoRoot>/skills/_shared/scripts/build.ps1" -Target hoperun-app -RepoRoot "<RepoRoot>" -PrepareOnly
 ```
 
-Windows x64、PowerShell 5.1+。脚本从进程 PATH/用户明确路径解析工具，缺失时按 skills/_shared/manifests/dependencies.json 下载并校验便携工具。归档可放该 manifests 目录，解压缓存默认 manifests/cache；二进制和 local.json 忽略不上库。版本固定，不自动升级。可传 DependencyManifest、CacheRoot、BuildRoot、Offline、PrepareOnly；不覆盖真实鉴权。
+Windows x64、PowerShell 5.1+。默认复用完成校验的规范化缓存、当前工程 `examples/goldieos` 的兼容工具或本地完整归档；缺失时从公开 PartnerEcoDep 示例仓固定 commit 按需获取完整 Windows 编译器、链接器和签名器，核对 revision 及关键文件 SHA-256 后缓存。只复用示例仓工具，业务仍编译当前源码。可用 `Ws63ExamplesRoot` 明确指定旧 `examples/goldieos` 根，或用 `GoldieosToolsRoot` 提供规范化工具根；三种显式来源不得混用。
 
-GoldieOS 运行依赖随工程固定归档提供，不读取外部示例仓库。WS63 使用清单 ws63_tools 的本地/HTTPS 工具包，或传 GoldieosToolsRoot 指向包含 compiler/、链接器和签名器的工具根。模拟器只需 MinGWRoot 或清单中的 MinGW，不需要 WS63 工具包。工具缺失时报告缺项；不恢复旧 BspRoot 参数。
+内部 HTTPS 归档使用成对的 `Ws63ToolsUrl`、`Ws63ToolsSha256`；`Ws63ToolsRelativeRoot` 默认 `.`，无后缀下载地址可加 `Ws63ToolsArchiveName`。这些参数仅限本目标，与 `GoldieosToolsRoot`、`Ws63ExamplesRoot` 互斥。运行依赖由项目固定归档提供，不恢复旧 `BspRoot` 参数。
 
-## 验证与交付
+共用参数：`BuildRoot`、`CacheRoot`、`DependencyManifest`、`PrepareOnly`、`Offline`、`DownloadAttempts`、`DownloadTimeoutSeconds`。归档下载默认最多 3 次、每次超时 120 秒；Git 网络操作有限重试并配置低速超时，两者不是相同的总耗时保证。详细来源顺序、缓存与校验见参考文档。不自动升级工具版本或修改系统全局 PATH。
 
-默认输出 `build/skills/hoperun-app/out/unified_ai_hoperun.fwpkg`。每个目标独立 BuildRoot，共享依赖缓存。脚本清除旧交付文件后配置/编译，退出码零、文件非空并计算 SHA-256 后生成 build-result.json。配置或编译失败只报告失败和私有日志位置，不用旧产物/空接口凑成功。
+## 交付
 
-提供产物绝对路径、大小、摘要及日志路径。区分本机已有工具构建、下载验证、干净 Windows 全链路、程序启动和功能验收。没有凭据仍可编译，真实对话需要用户私有配置；不贴完整日志或密钥。默认不烧写、不启动程序；用户明确要求后再执行相关动作。禁止为构建成功删除功能或关闭 TLS 校验。
+默认产物 `build/skills/hoperun-app/out/unified_ai_hoperun.fwpkg`，需匹配单板厂商工具。准备成功写入 `dependency-result.json` 和 `dependencies.log`，记录实际来源、路径、哈希及固定 revision；仅准备时状态为 `prepared`、范围为 `toolchain`。编译成功才生成 `build-result.json`，关联准备回执并记录非空产物、大小和 SHA-256。
 
-FWPKG 需匹配单板厂商工具；Windows EXE 直接使用电脑网络和音频，不提供 Wi-Fi 配网。
+报告产物或准备回执绝对路径，区分工具准备、编译和功能验收，功能状态仍为 `not_run`。默认不烧写、不启动。无凭据仍可编译；真实对话使用 `LocalConfig` 或 `config/ws63.local.h`，不覆盖或提交真实凭据，不公开完整日志或签名下载地址，不为构建成功删功能或关闭 TLS 校验。

@@ -1,4 +1,4 @@
 interface:
   display_name: "Hoperun WS63 单板构建"
-  short_description: "从本地或在线准备 Windows 构建依赖，生成Hoperun WS63 单板程序"
-  default_prompt: "使用 $build-hoperun-ws63，按当前 unified-app 架构准备依赖并构建Hoperun WS63 单板程序。"
+  short_description: "从固定版本公开仓或本地工具包准备 WS63 工具链，生成润和单板固件"
+  default_prompt: "使用 $build-hoperun-ws63，下载缺失工具链并构建当前 unified-app 的润和固件，返回产物和日志位置。"

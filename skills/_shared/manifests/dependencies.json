@@ -34,5 +34,17 @@
     "url": null,
     "sha256": "5c841c0bac8b8ac89b589c5b4583fdd251cb17613877e800430a747493104dac",
     "relative_root": "."
+  },
+  "ws63_repository": {
+    "repository": "https://github.com/PartnerEcoDep/ai-hardware-agent-examples.git",
+    "revision": "ac580b747ec616614a866a6d1dcd6eb1a70522e4",
+    "compiler_path": "examples/goldieos/tools/build/tools/compiler/riscv/cc_riscv32_musl_105/cc_riscv32_musl_fp_win",
+    "linker_path": "examples/goldieos/tools/build/tools/ws63_link_v4.exe",
+    "signer_path": "examples/goldieos/tools/build/tools/ws63_sign_tool.exe",
+    "checksums": {
+      "compiler/bin/riscv32-linux-musl-gcc.exe": "f34ea7e7cbd8fbd9088c36de5812c577fffe3c2f75e6e2eed2bbf7b9e5ed7594",
+      "ws63_link_v4.exe": "a85bf7b0a8af6b0bdf094e7816521d7cab7fb99aadc417193e5368419ee671be",
+      "ws63_sign_tool.exe": "e0587925037a05495a629db4b315325a166dc90fd8ffac3b00fb309aa23fa034"
+    }
   }
 }

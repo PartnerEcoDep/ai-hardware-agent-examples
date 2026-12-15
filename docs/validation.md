@@ -1,5 +1,15 @@
 # 验证记录
 
+## 构建 Skill 工具链下载与准备（2026-12-16）
+
+- 四个构建入口补充工具链获取、只准备环境和准备回执说明。通用归档下载增加有限重试、超时、临时文件校验与安全缓存；润和新增当前 examples 工具复用及公开仓固定 commit 获取，保留显式工具根和 HTTPS 归档入口。没有修改应用、平台运行逻辑或板级参数。
+- `dependencies.tests.ps1` 22 项、`ws63-tools.tests.ps1` 13 项，在 Windows PowerShell 5.1 与 PowerShell 7.7 各通过一遍，共 70 次用例执行。覆盖正常下载替身、失败重试、HTTP 状态、SHA-256、临时文件清理、离线无网络、来源互斥、缓存及 WS63 完整工具目录复制。该组测试不执行真实下载或安装。
+- 利尔达、实战派、润和单板、润和 Windows 模拟器的本机 `Offline + PrepareOnly` 均通过。润和在空缓存下成功复用当前 `examples/goldieos` 并规范化完整编译器及链接/签名工具；回执如实记录 `local-examples`，没有冒称本地工具来自已核对的 Git commit。
+- 真实下载验证：从 Ninja 官方发布页获取 1.12.1，归档 SHA-256 与清单一致，程序报告 1.12.1；从 PartnerEcoDep 公开仓固定 commit `ac580b747ec616614a866a6d1dcd6eb1a70522e4` 按需获取 WS63 工具，检出 revision 和三个关键 EXE 的 SHA-256 均通过，编译器报告 GCC 7.3.0 / build ver105.010。随后禁用 Git 路径并以 Offline 复用该缓存成功。
+- 四目标准备回执在 `build/skills-download-validation/<target>/dependency-result.json`；下载验证在该目录的 `ninja-public`、`ws63-public`，行为测试在 `build/skills-download-tests`。这些目录和工具缓存不上库。
+- 本轮只验证工具准备与下载，没有重新配置/编译四个应用、烧写、启动模拟器或运行设备功能验收，也没有验证从干净 Windows 安装全部工具的完整链路。`PrepareOnly` 不预取 ESP managed_components；`Offline` 限制工具准备阶段，不能据此承诺 ESP 后续 reconfigure 完全不联网。所有设备已知问题保持原状态。
+- 当前四个 Skill 尚未封装烧写、设备串口日志持续监听/落盘或统一测试协议；构建日志不等于设备运行日志。已有 ESP-IDF 工具和示例仓中的海思烧写工具可独立调用，后续接入应单独验证。
+
 ## Raspberry Pi 3 Model B / Linux 无 SDK 桌面演示（2026-11-12）
 
 - 新增 Linux entry、runtime/network/ui/demo、native 构建入口及 Pi 3 Model B 板级配置；根 CMake 增加 linux 分发。复用公共 controller/app 与 ai_lvgl.c，未修改其业务实现或既有三板参数/产物名称。

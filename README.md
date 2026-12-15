@@ -206,8 +206,12 @@ WS63 自动门户适配：润和预编译 DHCP 服务的实际应答缺少默认
 
 ## Windows 自动构建 skills
 
-四个入口：[利尔达](skills/build-lrd/SKILL.md)、[实战派](skills/build-szpi/SKILL.md)、[Hoperun 单板](skills/build-hoperun-ws63/SKILL.md)、[Hoperun 模拟器](skills/build-hoperun-simulator/SKILL.md)。脚本、参考、清单和测试统一放 skills/_shared，无独立 SKILL.md。源码仓库提供共用资源，入口可单独阅读，不要求安装另一个 skill。
+四个入口：[利尔达](skills/build-lrd/SKILL.md)、[实战派](skills/build-szpi/SKILL.md)、[Hoperun 单板](skills/build-hoperun-ws63/SKILL.md)、[Hoperun 模拟器](skills/build-hoperun-simulator/SKILL.md)。开发者可以直接提出“下载并准备润和工具链，暂不编译”，或“使用 build-lrd，下载缺失工具链并构建利尔达镜像”。Skill 负责选择目标、复用或下载工具、校验、配置和构建，并返回产物与日志位置；也可直接运行共用 build.ps1。脚本、参考、清单和测试放在 skills/_shared，不要求再安装另一个 skill；客户端是否自动发现入口取决于技能安装方式。
 
-skills/_shared/manifests/dependencies.json 上库；真实二进制可放 manifests，解压缓存放 manifests/cache，均忽略。内部覆盖清单 local.json 不上库。GoldieOS 运行依赖随工程固定归档提供，WS63 工具可通过 GoldieosToolsRoot 指定，或使用 ws63_tools 清单中的本地/在线工具包与 SHA-256；无需外部示例仓库。
+固定版本清单 skills/_shared/manifests/dependencies.json 上库；工具归档、manifests/cache 和内部覆盖清单 local.json 不上库。CMake、Ninja、MinGW 和 SDK 可按清单下载并核验 SHA-256；ESP-IDF 固定 v6.1，已有 EIM 可传 IdfToolsRoot 与其虚拟环境 PythonPath。归档默认最多尝试 3 次、每次超时 120 秒，校验通过后进入缓存；WS63 的 Git 获取使用有限重试和低速超时。
 
-每个目标独立 build/skills/<target>，依赖缓存共用。已有 EIM 可传 IdfToolsRoot 与其 PythonPath。没有云凭据仍可编译，真实对话需要私有配置；脚本不自动烧写或启动。参考文档说明环境安装及验证边界，干净 Windows 全链路仍需单独验收。
+WS63 默认复用规范化缓存、当前 examples/goldieos 的兼容工具或本地完整归档，缺失时从 PartnerEcoDep 公开示例仓的固定 commit 按需获取完整编译、链接和签名工具，校验后缓存。也可明确提供 GoldieosToolsRoot、Ws63ExamplesRoot，或成对的 Ws63ToolsUrl / Ws63ToolsSha256；显式来源互斥。复用的是工具，应用始终编译当前 src/platforms/goldieos/targets 入口；GoldieOS 运行依赖仍随项目提供。详见[依赖准备说明](skills/_shared/references/dependencies.md)与[Hoperun 构建说明](skills/_shared/references/hoperun.md)。
+
+每个目标独立输出到 build/skills/<target>，共用依赖缓存。PrepareOnly 只准备工具链，写入 dependency-result.json 和 dependencies.log；不预取 ESP managed_components，不承诺完整离线工程已就绪。Offline 限制准备阶段下载和 IDF 安装，后续 ESP reconfigure 仍可能联网。编译成功的 build-result.json 关联准备回执并记录产物摘要，功能验收仍为 not_run，默认不烧写或启动。没有云凭据仍可编译，真实对话使用私有配置；干净 Windows 全链路和实机功能需分别验收。
+
+当前四个 Skill 没有烧写、设备串口日志监听/落盘或统一设备发现入口；上面的日志指构建日志。ESP-IDF 的 flash/monitor 和 examples 中的海思烧写工具可独立调用，尚未由 Skill 统一管理。未来若接入，烧写与采集需协调同一串口的所有权，外部查看器通过日志转发读取。
