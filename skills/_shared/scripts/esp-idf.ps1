@@ -1,25 +1,3 @@
-function Get-HostTool {
-    param([string]$Override,[string]$Command,[string]$WingetId)
-    if ($Override) {
-        if (!(Test-Path -LiteralPath $Override)) { throw "Missing explicit $Command" }
-        return [IO.Path]::GetFullPath($Override)
-    }
-    $tool = Get-Command $Command -ErrorAction SilentlyContinue
-    if ($tool) { return $tool.Source }
-    if ($Offline) { throw "Offline host tool missing: $Command; provide explicit path" }
-    $winget = Get-Command winget.exe -ErrorAction SilentlyContinue
-    if (!$winget) { throw "winget unavailable: install $WingetId or provide explicit $Command path" }
-    $args = @('install','--id',$WingetId,'--exact','--scope','user','--silent',
-        '--accept-package-agreements','--accept-source-agreements','--disable-interactivity')
-    Invoke-BuildCommand $winget.Source $args (Join-Path $BuildRoot "$Command-install.log")
-    # Refresh this process only; installer may have registered user PATH entries.
-    $env:PATH = [Environment]::GetEnvironmentVariable('PATH','Machine') + ';' +
-        [Environment]::GetEnvironmentVariable('PATH','User') + ';' + $env:PATH
-    $tool = Get-Command $Command -ErrorAction SilentlyContinue
-    if (!$tool) { throw "Installed tool not discoverable: provide explicit $Command path" }
-    return $tool.Source
-}
-
 function Initialize-Idf {
     $script:idfPython = Get-HostTool $PythonPath 'python.exe' 'Python.Python.3.12'
     $pythonEnvironment = Split-Path (Split-Path $script:idfPython -Parent) -Parent

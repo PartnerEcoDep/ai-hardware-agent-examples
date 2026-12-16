@@ -6,6 +6,11 @@ param(
     [string]$CacheRoot,
     [string]$DependencyManifest,
     [string]$GoldieosToolsRoot,
+    [string]$Ws63ExamplesRoot,
+    [string]$Ws63ToolsUrl,
+    [string]$Ws63ToolsSha256,
+    [string]$Ws63ToolsRelativeRoot='.',
+    [string]$Ws63ToolsArchiveName,
     [string]$SdkRoot,
     [string]$MinGWRoot,
     [string]$IdfRoot,
@@ -16,6 +21,8 @@ param(
     [string]$PythonPath,
     [string]$LocalConfig,
     [ValidateRange(1,32)][int]$Jobs=4,
+    [ValidateRange(1,5)][int]$DownloadAttempts=3,
+    [ValidateRange(1,3600)][int]$DownloadTimeoutSeconds=120,
     [switch]$Offline,
     [switch]$PrepareOnly
 )
@@ -26,6 +33,11 @@ $DependencyManifest = (Resolve-Path -LiteralPath $DependencyManifest).Path
 $manifestDirectory = Split-Path $DependencyManifest -Parent
 $manifest = Get-Content -LiteralPath $DependencyManifest -Raw | ConvertFrom-Json
 if ($manifest.schema_version -ne 1) { throw 'Unsupported dependency manifest schema' }
+Set-Ws63DownloadSource $manifest $Target $GoldieosToolsRoot $Ws63ToolsUrl $Ws63ToolsSha256 $Ws63ToolsRelativeRoot $Ws63ToolsArchiveName
+if ($Ws63ExamplesRoot -and ($Target -ne 'hoperun-app' -or $GoldieosToolsRoot -or $Ws63ToolsUrl)) {
+    throw 'Ws63ExamplesRoot requires hoperun-app and cannot be combined with another explicit WS63 source'
+}
+$downloadOptions = @{DownloadAttempts=$DownloadAttempts;DownloadTimeoutSeconds=$DownloadTimeoutSeconds}
 $RepoRoot = (Resolve-Path -LiteralPath $RepoRoot).Path
 if (!(Test-Path -LiteralPath (Join-Path $RepoRoot 'src/platforms/goldieos/targets/ws63/CMakeLists.txt'))) {
     throw 'Expected latest unified-app architecture; old demo source is unsupported'
@@ -45,18 +57,21 @@ if (Test-Path -LiteralPath $marker) {
 Set-Content -LiteralPath $marker -Value $Target -Encoding ASCII
 $resultPath = Join-Path $BuildRoot 'build-result.json'
 if (Test-Path -LiteralPath $resultPath) { Remove-Item -LiteralPath $resultPath }
+$dependencyResultPath = Join-Path $BuildRoot 'dependency-result.json'
+if (Test-Path -LiteralPath $dependencyResultPath) { Remove-Item -LiteralPath $dependencyResultPath }
+Initialize-DependencyTracking (Join-Path $BuildRoot 'dependencies.log')
 $savedEnvironment = @{}
 Get-ChildItem Env: | ForEach-Object { $savedEnvironment[$_.Name] = $_.Value }
 try {
-    $cmake = Resolve-BuildTool $CMakePath 'cmake.exe' 'cmake' 'bin/cmake.exe'
-    $ninja = Resolve-BuildTool $NinjaPath 'ninja.exe' 'ninja' 'ninja.exe'
+    $cmake = Resolve-BuildTool $CMakePath 'cmake.exe' 'cmake' 'bin/cmake.exe' @downloadOptions
+    $ninja = Resolve-BuildTool $NinjaPath 'ninja.exe' 'ninja' 'ninja.exe' @downloadOptions
     $cmakeVersion = (& $cmake --version | Select-Object -First 1)
     if ($cmakeVersion -notmatch '(\d+\.\d+\.\d+)' -or [version]$matches[1] -lt [version]'3.21') { throw 'CMake >=3.21 required' }
     $env:PATH = (Split-Path $cmake) + ';' + (Split-Path $ninja) + ';' + $env:PATH
     if (!$SdkRoot) {
         $bundled = Join-Path $RepoRoot 'third_party/convai-sdk-26.8.0'
         if (Test-Path -LiteralPath (Join-Path $bundled 'include/convai/convai_api.h')) { $SdkRoot = $bundled }
-        else { $SdkRoot = Get-Dependency 'sdk' $manifest.sdk $manifestDirectory $CacheRoot -Offline:$Offline }
+        else { $SdkRoot = Get-Dependency 'sdk' $manifest.sdk $manifestDirectory $CacheRoot -Offline:$Offline @downloadOptions }
     }
     $SdkRoot = (Resolve-Path -LiteralPath $SdkRoot).Path
     $sdkPlatform = if ($Target -eq 'hoperun-app') {'ws63'} elseif ($Target -eq 'hoperun-win') {'windows'} else {'esp32s3'}
@@ -82,7 +97,10 @@ try {
         }
         if ($backend -eq 'ws63') {
             if (!$GoldieosToolsRoot) {
-                $GoldieosToolsRoot = Get-Dependency 'ws63_tools' $manifest.ws63_tools $manifestDirectory $CacheRoot -Offline:$Offline
+                . (Join-Path $PSScriptRoot 'ws63-tools.ps1')
+                $GoldieosToolsRoot = Get-Ws63Toolchain
+            } else {
+                Add-DependencyRecord 'ws63_tools' 'user-managed-directory' $GoldieosToolsRoot ''
             }
             $GoldieosToolsRoot = (Resolve-Path -LiteralPath $GoldieosToolsRoot).Path
             $chain = Join-Path $RepoRoot 'src/platforms/goldieos/cmake/toolchains/ws63-riscv-gcc.cmake'
@@ -94,7 +112,8 @@ try {
             $configure += @("-DCMAKE_TOOLCHAIN_FILE=$chain","-DGOLDIEOS_TOOLS_ROOT=$GoldieosToolsRoot")
             $artifact = Join-Path $BuildRoot 'out/unified_ai_hoperun.fwpkg'
         } else {
-            if (!$MinGWRoot) { $MinGWRoot = Get-Dependency 'mingw' $manifest.mingw $manifestDirectory $CacheRoot -Offline:$Offline }
+            if (!$MinGWRoot) { $MinGWRoot = Get-Dependency 'mingw' $manifest.mingw $manifestDirectory $CacheRoot -Offline:$Offline @downloadOptions }
+            else { Add-DependencyRecord 'mingw' 'user-managed-directory' $MinGWRoot '' }
             $MinGWRoot = (Resolve-Path -LiteralPath $MinGWRoot).Path
             $gcc = Join-Path $MinGWRoot 'bin/gcc.exe'; $gxx = Join-Path $MinGWRoot 'bin/g++.exe'
             if (!(Test-Path -LiteralPath $gxx)) { throw 'MinGW g++ missing' }
@@ -109,7 +128,21 @@ try {
         Initialize-Idf
         $artifact = Join-Path $BuildRoot "unified_ai_${Target}_merged.bin"
     }
-    if ($PrepareOnly) { Write-Output "Dependencies ready for $Target; no image built."; return }
+    $tools = [ordered]@{cmake=$cmake;ninja=$ninja;sdk=$SdkRoot}
+    if ($Target -eq 'hoperun-app') { $tools.ws63=$GoldieosToolsRoot }
+    elseif ($Target -eq 'hoperun-win') { $tools.mingw=$MinGWRoot }
+    else { $tools.esp_idf=$IdfRoot; $tools.python=$script:idfPython; $tools.idf_tools=$env:IDF_TOOLS_PATH }
+    $prepared = [ordered]@{target=$Target;status='prepared';scope='toolchain';tools=$tools;
+        dependencies=@($script:dependencyRecords.ToArray());cache=$CacheRoot;
+        manifest_sha256=(Get-FileHash -LiteralPath $DependencyManifest -Algorithm SHA256).Hash.ToLowerInvariant();
+        completed_utc=[DateTime]::UtcNow.ToString('o');functional_validation='not_run';
+        project_components='not_checked';log=(Join-Path $BuildRoot 'dependencies.log')}
+    $prepared | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $dependencyResultPath -Encoding UTF8
+    if ($PrepareOnly) {
+        Write-Output "Toolchain prepared for $Target; project components are not prefetched and no image was built."
+        Write-Output "Receipt: $dependencyResultPath"
+        return
+    }
     # Remove only the exact expected delivery file. Build errors cannot reuse it.
     if (Test-Path -LiteralPath $artifact) { Remove-Item -LiteralPath $artifact }
     if ($Target.StartsWith('hoperun-')) {
@@ -130,8 +163,9 @@ try {
         sha256=(Get-FileHash -LiteralPath $artifact -Algorithm SHA256).Hash.ToLowerInvariant();
         bytes=(Get-Item -LiteralPath $artifact).Length; cmake=$cmakeVersion;
         sdk_version=$manifest.sdk.version; manifest_sha256=(Get-FileHash -LiteralPath $DependencyManifest).Hash;
+        dependency_report=$dependencyResultPath;dependencies=@($script:dependencyRecords.ToArray());
         completed_utc=[DateTime]::UtcNow.ToString('o'); status='compiled'; functional_validation='not_run' }
-    $receipt | ConvertTo-Json | Set-Content -LiteralPath $resultPath -Encoding UTF8
+    $receipt | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $resultPath -Encoding UTF8
     Write-Output "Build succeeded: $artifact"
     Write-Output "Receipt: $resultPath"
 } finally {
