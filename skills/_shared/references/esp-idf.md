@@ -23,6 +23,22 @@
 
 该模式从当前 IDF 的 `tools/tools.json` 导出推荐版本的已安装工具路径，不调用传统 export.bat，也不安装缺失工具。普通从零安装仍走 install.bat/export.bat。不要用不属于该虚拟环境的系统 Python 冒充 EIM 已准备环境。
 
+## Windows 长路径与本机工具复用
+
+工具根路径超过 40 个字符时，脚本优先在用户本地应用数据目录下创建并复用短目录联接（`ai-<路径摘要>`），必要时尝试缓存所在磁盘根目录；会检查联接确实指向预期工具目录，不覆盖已有目录。工具下载、解压、Python 环境和编译使用短路径，无需 `subst` 虚拟盘。目录联接不会复制工具文件，构建完成后保留供后续复用。如果无法建立联接，可提前设置当前终端的 `$env:IDF_TOOLS_PATH = 'D:/idf-tools'`，指向可写短目录。源码与构建目录也宜放在短路径（例如通过 `BuildRoot` 指定），避免工具根之外的 Windows 路径限制。
+
+如需让已准备好的本机环境在后续构建中自动复用，可以在默认忽略的 `CacheRoot/esp-idf-local.json` 中保存以下绝对路径，团队采用自定义 CacheRoot 时也应保留该文件在版本控制之外：
+
+```json
+{
+  "idf_root": "D:/local/esp-idf",
+  "tools_root": "D:/idf-tools",
+  "python_path": "D:/idf-tools/python_env/idf6.1_py3.12_env/Scripts/python.exe"
+}
+```
+
+上述路径仅为示例。支持 EIM 的平铺工具目录和普通 ESP-IDF 安装的 `tools/` 子目录。显式的 `IdfToolsRoot` 或 `PythonPath` 优先于本机配置。若旧构建缓存引用了不同盘符或工具位置，请使用新 `BuildRoot` 或先归档旧构建目录，再重新配置；无需清理工具下载缓存。若旧的 X 盘由 `subst` 创建，确认新构建不再引用后可执行 `subst X: /D` 取消映射。不要删除实际工具目录或正在使用的联接。
+
 ## 仅准备与离线边界
 
 `PrepareOnly` 在工具链准备后写 `dependency-result.json` 和 `dependencies.log`，状态 `prepared`、范围 `toolchain`；不生成新镜像，不预取 ESP managed_components。SDK 26.8.0 头文件和 esp32s3 静态库成套使用；LVGL、esp_codec_dev、cJSON 仍由项目 manifest 和 dependencies.lock 决定，不替换任意新版。

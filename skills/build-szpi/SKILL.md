@@ -21,6 +21,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "<RepoRoot>/skills/_shared/s
 
 Windows x64、PowerShell 5.1+。优先复用明确路径或现有工具，缺失时按清单准备固定版本 CMake、Ninja、ESP-IDF 及其工具。缺 Python/Git 时可通过 winget 准备；已有 EIM 使用 `IdfToolsRoot` 和对应虚拟环境 `PythonPath`。不自动升级版本，不修改系统全局 PATH。
 
+Windows 长路径：脚本会自动为过长的 ESP-IDF 工具根建立并复用短目录联接，无需映射虚拟盘或重复下载。若系统不能创建联接，可在当前终端设置 `IDF_TOOLS_PATH` 为可写短目录（如 `D:/idf-tools`）。建议源码和 `BuildRoot` 也使用较短路径；切换工具路径时使用新的构建目录，保留旧镜像和回执。已有工具链可按 ESP-IDF 参考配置本机自动复用。
+
 共用参数：`BuildRoot`、`CacheRoot`、`DependencyManifest`、`PrepareOnly`、`Offline`、`DownloadAttempts`、`DownloadTimeoutSeconds`。归档下载默认最多 3 次、每次超时 120 秒；详细校验、Git 超时及缓存规则见依赖参考。`PrepareOnly` 仅准备工具链，不预取 ESP managed_components；`Offline` 禁止准备阶段下载和 IDF 安装，后续 ESP reconfigure 的组件管理器仍可能联网。
 
 ## 交付

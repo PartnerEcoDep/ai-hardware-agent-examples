@@ -219,4 +219,26 @@ Case 'download logs and dependency records omit signed URLs' {
     Assert-True (!$logged.Contains('TEST_PRIVATE_TOKEN') -and !$recorded.Contains('TEST_PRIVATE_TOKEN')) 'Credential leaked into diagnostic output'
     Assert-True ($logged.Contains('attempt 2/2') -and $logged.Contains('download verified')) 'Download phase diagnostics missing'
 }
+Case 'native build warnings do not fail a successful command' {
+    $nativeLog = Join-Path $fixture 'native.log'
+    Invoke-BuildCommand $env:ComSpec @('/d','/c','echo warning 1>&2') $nativeLog
+    Assert-True ((Get-Content -LiteralPath $nativeLog -Raw).Contains('warning')) 'Warning was not captured'
+    Expect-Failure { Invoke-BuildCommand $env:ComSpec @('/d','/c','exit /b 7') $nativeLog } 'exit 7'
+}
+Case 'long ESP-IDF tools directory gets a reusable short junction' {
+    . (Join-Path $PSScriptRoot '../scripts/esp-idf.ps1')
+    $longRoot = Join-Path $fixture 'esp-idf-tool-path-fixture'
+    $alias = Get-IdfShortToolsRoot $longRoot
+    try {
+        Assert-True ($alias.Length -le 40 -and $alias -ne $longRoot) 'Tools path was not shortened'
+        Assert-True ((Get-Item -LiteralPath $alias).LinkType -eq 'Junction') 'Expected a directory junction'
+        Set-Content -LiteralPath (Join-Path $longRoot 'marker.txt') -Value 'fixture'
+        Assert-True (Test-Path -LiteralPath (Join-Path $alias 'marker.txt')) 'Short path did not reach the original directory'
+        Assert-True ((Get-IdfShortToolsRoot $longRoot) -eq $alias) 'Existing junction was not reused'
+    } finally {
+        # Delete the directory entry only; keep the original fixture intact.
+        [IO.Directory]::Delete($alias, $false)
+    }
+    Assert-True (Test-Path -LiteralPath (Join-Path $longRoot 'marker.txt')) 'Original tools directory was removed'
+}
 Write-Output "Dependency tests passed: $script:caseCount cases on PowerShell $($PSVersionTable.PSVersion). Fixtures: $fixture"

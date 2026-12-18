@@ -1,4 +1,60 @@
+function Get-IdfShortToolsRoot {
+    param([string]$Root)
+    $rootPath = [IO.Path]::GetFullPath($Root).TrimEnd('\','/')
+    # GCC and archive extraction can fail well below MAX_PATH because tools
+    # append deeply nested paths and relative components.
+    if ($rootPath.Length -le 40) { return $rootPath }
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try {
+        $id = [BitConverter]::ToString($sha.ComputeHash(
+            [Text.Encoding]::UTF8.GetBytes($rootPath.ToLowerInvariant()))).Replace('-','').Substring(0,8).ToLowerInvariant()
+    } finally { $sha.Dispose() }
+    # Prefer a user-writable directory, then the cache drive root when the
+    # user profile itself is too long.
+    $parents = @($env:LOCALAPPDATA, [IO.Path]::GetPathRoot($rootPath)) | Where-Object { $_ }
+    New-Item -ItemType Directory -Path $rootPath -Force | Out-Null
+    foreach ($parent in $parents) {
+        $shortPath = Join-Path $parent "ai-$id"
+        if ($shortPath.Length -gt 40) { continue }
+        try {
+            $link = Get-Item -LiteralPath $shortPath -Force -ErrorAction SilentlyContinue
+            if (!$link) {
+                $link = New-Item -ItemType Junction -Path $shortPath -Target $rootPath -ErrorAction Stop
+            }
+            if ($link.LinkType -eq 'Junction' -and @($link.Target).Count -eq 1 -and
+                    [IO.Path]::GetFullPath([string]@($link.Target)[0]).TrimEnd('\','/') -eq $rootPath) {
+                Write-DependencyLog "ESP-IDF using short tools directory: $shortPath"
+                return $shortPath
+            }
+        } catch {
+            Write-DependencyLog "ESP-IDF cannot create short tools directory at $shortPath"
+        }
+    }
+    throw 'Cannot use a short ESP-IDF tools path. Set IDF_TOOLS_PATH to a writable short directory (for example D:/idf-tools).'
+}
+
 function Initialize-Idf {
+    # An already prepared installation can be registered in the ignored cache.
+    # Explicit caller paths take precedence over the machine-local settings.
+    $localInstall = Join-Path $CacheRoot 'esp-idf-local.json'
+    if (!$IdfToolsRoot -and !$PythonPath -and (Test-Path -LiteralPath $localInstall -PathType Leaf)) {
+        $local = Get-Content -LiteralPath $localInstall -Raw | ConvertFrom-Json
+        $IdfToolsRoot = $local.tools_root
+        $PythonPath = $local.python_path
+        if (!$IdfRoot) { $script:IdfRoot = $local.idf_root }
+    }
+    $toolsRoot = if ($IdfToolsRoot) { $IdfToolsRoot }
+        elseif ($savedEnvironment.ContainsKey('IDF_TOOLS_PATH')) { $savedEnvironment['IDF_TOOLS_PATH'] }
+        else { Join-Path $CacheRoot 'idf-tools' }
+    $toolsRoot = [IO.Path]::GetFullPath($toolsRoot).TrimEnd('\','/')
+    $shortToolsRoot = Get-IdfShortToolsRoot $toolsRoot
+    if ($PythonPath) {
+        $fullPythonPath = [IO.Path]::GetFullPath($PythonPath)
+        if ($fullPythonPath.StartsWith($toolsRoot + '\',[StringComparison]::OrdinalIgnoreCase)) {
+            $PythonPath = Join-Path $shortToolsRoot $fullPythonPath.Substring($toolsRoot.Length + 1)
+        }
+    }
+    if ($IdfToolsRoot) { $IdfToolsRoot = $shortToolsRoot }
     $script:idfPython = Get-HostTool $PythonPath 'python.exe' 'Python.Python.3.12'
     $pythonEnvironment = Split-Path (Split-Path $script:idfPython -Parent) -Parent
     if (Test-Path -LiteralPath (Join-Path $pythonEnvironment 'pyvenv.cfg')) {
@@ -6,7 +62,7 @@ function Initialize-Idf {
     }
     $git = Get-HostTool $GitPath 'git.exe' 'Git.Git'
     $env:PATH = (Split-Path $script:idfPython) + ';' + (Split-Path $git) + ';' + $env:PATH
-    $env:IDF_TOOLS_PATH = Join-Path $CacheRoot 'idf-tools'
+    $env:IDF_TOOLS_PATH = $shortToolsRoot
     if (!$IdfRoot) {
         $script:IdfRoot = Join-Path $CacheRoot "esp-idf-$($manifest.esp_idf.version)"
         if (!(Test-Path -LiteralPath $script:IdfRoot)) {
@@ -22,13 +78,11 @@ function Initialize-Idf {
     if ($version -notmatch 'IDF_VERSION_MAJOR\s+6\)' -or $version -notmatch 'IDF_VERSION_MINOR\s+1\)') {
         throw 'This dependency manifest requires ESP-IDF 6.1'
     }
-    # Local installations may use their existing IDF_TOOLS_PATH explicitly.
-    if ($savedEnvironment.ContainsKey('IDF_TOOLS_PATH')) { $env:IDF_TOOLS_PATH = $savedEnvironment['IDF_TOOLS_PATH'] }
     if ($IdfToolsRoot) {
         if (!$PythonPath -or !(Test-Path -LiteralPath (Join-Path $pythonEnvironment 'pyvenv.cfg'))) {
             throw 'Existing EIM tools require PythonPath pointing to its prepared virtual environment'
         }
-        $IdfToolsRoot = (Resolve-Path -LiteralPath $IdfToolsRoot).Path
+        $IdfToolsRoot = $shortToolsRoot
         $env:IDF_TOOLS_PATH = $IdfToolsRoot
         if (!(Test-Path -LiteralPath (Join-Path $IdfToolsRoot 'espidf.constraints.v6.1.txt'))) {
             throw 'Existing EIM tools missing espidf.constraints.v6.1.txt; provide the complete installation'
@@ -37,7 +91,12 @@ function Initialize-Idf {
         foreach ($tool in $toolList) {
             $recommended = @($tool.versions | Where-Object status -eq 'recommended')
             if (!$recommended.Count) { continue }
-            $toolBase = Join-Path $IdfToolsRoot ($tool.name + '/' + $recommended[0].name)
+            $relativeTool = $tool.name + '/' + $recommended[0].name
+            $toolBase = Join-Path $IdfToolsRoot $relativeTool
+            # Traditional ESP-IDF installs have a tools/ directory; EIM can be flat.
+            if (!(Test-Path -LiteralPath $toolBase)) {
+                $toolBase = Join-Path (Join-Path $IdfToolsRoot 'tools') $relativeTool
+            }
             if (!(Test-Path -LiteralPath $toolBase)) { continue }
             foreach ($parts in $tool.export_paths) {
                 $relative = $parts -join '/'
