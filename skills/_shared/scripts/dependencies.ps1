@@ -3,7 +3,14 @@ $ErrorActionPreference = 'Stop'
 
 function Invoke-BuildCommand {
     param([string]$Exe, [string[]]$Arguments, [string]$Log)
+    Get-Command -Name $Exe -CommandType Application -ErrorAction Stop | Out-Null
+    # Windows PowerShell 5.1 can surface native stderr as a PowerShell error.
+    # Build tools may write ordinary warnings to stderr; use their exit code.
+    $global:LASTEXITCODE = $null
+    $ErrorActionPreference = 'Continue'
     & $Exe @Arguments *> $Log
+    $ErrorActionPreference = 'Stop'
+    if ($null -eq $LASTEXITCODE) { throw "Command could not complete. Inspect private log: $Log" }
     if ($LASTEXITCODE -ne 0) { throw "Command failed (exit $LASTEXITCODE). Inspect private log: $Log" }
 }
 
